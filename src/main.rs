@@ -6182,46 +6182,78 @@ fn extract_sgd5_cli(src: &Path, out_dir: &Path, limit: usize) {
     }
 }
 
+// fills the buffer unless the file ends first
+fn read_up_to(f: &mut File, buf: &mut [u8]) -> usize {
+    let mut n = 0;
+    while n < buf.len() {
+        match f.read(&mut buf[n..]) {
+            Ok(0) | Err(_) => break,
+            Ok(k) => n += k,
+        }
+    }
+    n
+}
+
 fn decode_audio_cli(rpf_path: &Path, out_dir: &Path, limit: usize) {
     let _ = fs::create_dir_all(out_dir);
     let Ok(mut f) = File::open(rpf_path) else {
         eprintln!("Failed to open {}", rpf_path.display());
         return;
     };
-    let sz = f.metadata().map(|m| m.len()).unwrap_or(0).min(2 * 1024 * 1024 * 1024);
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let sz = len.min(2 * 1024 * 1024 * 1024);
     let mut off = 0u64;
     let mut buf = vec![0u8; 16 * 1024 * 1024];
-    let mut banks = Vec::new();
-    while off < sz {
-        let Ok(n) = f.read(&mut buf) else { break };
-        if n == 0 { break; }
-        let mut pos = 0usize;
-        while pos + 16 <= n {
-            if &buf[pos..pos + 4] == b"ADAT" {
-                let sc = u32::from_le_bytes([buf[pos + 8], buf[pos + 9], buf[pos + 10], buf[pos + 11]]);
-                let hdr_sz = u32::from_le_bytes([buf[pos + 12], buf[pos + 13], buf[pos + 14], buf[pos + 15]]);
-                // Both ADAT stream table layouts use at least two bytes per stream.
-                if sc > 0 && (16..=65536).contains(&hdr_sz) && sc <= (hdr_sz - 16) / 2 {
-                    banks.push((off + pos as u64, sc));
-                    if limit > 0 && banks.len() >= limit { break; }
-                }
+    // every ADAT tag in file order with its stream count, 0 for a tag that only marks where the bank before it ends
+    let mut tags: Vec<(u64, u32)> = Vec::new();
+    let mut found = 0usize;
+    loop {
+        let n = read_up_to(&mut f, &mut buf);
+        let mut closed = false;
+        // tags sit on 16 byte boundaries and the buffer is a multiple of 16, so no header straddles two reads
+        for pos in (0..n.saturating_sub(15)).step_by(16) {
+            if &buf[pos..pos + 4] != b"ADAT" { continue; }
+            let at = off + pos as u64;
+            let sc = u32::from_le_bytes([buf[pos + 8], buf[pos + 9], buf[pos + 10], buf[pos + 11]]);
+            let hdr_sz = u32::from_le_bytes([buf[pos + 12], buf[pos + 13], buf[pos + 14], buf[pos + 15]]);
+            if at >= sz || (limit > 0 && found >= limit) {
+                tags.push((at, 0));
+                closed = true;
+                break;
             }
-            pos += 16;
+            if awc::adat_header_plausible(sc, hdr_sz) {
+                tags.push((at, sc));
+                found += 1;
+            } else {
+                tags.push((at, 0));
+            }
         }
-        if limit > 0 && banks.len() >= limit { break; }
-        off += n.saturating_sub(64) as u64;
-        let _ = f.seek(SeekFrom::Start(off));
+        off += n as u64;
+        if closed || n < buf.len() { break; }
+        // past the scan range or the limit, read on only until the last bank has an end
+        if off >= sz || (limit > 0 && found >= limit) {
+            match tags.last() {
+                Some(&(at, sc)) if sc > 0 && off < at + awc::ADAT_MAX_BANK as u64 => {}
+                _ => break,
+            }
+        }
     }
     let mut total_wavs = 0usize;
-    let mut bank_data = vec![0u8; 256 * 1024];
-    for (i, &(bank_off, sc)) in banks.iter().enumerate() {
+    let mut bank_data = Vec::new();
+    let mut i = 0usize;
+    for (k, &(bank_off, sc)) in tags.iter().enumerate() {
+        if sc == 0 { continue; }
+        // a bank runs to the next tag, as in the explorer
+        let end = tags.get(k + 1).map_or(len, |t| t.0);
+        bank_data.resize(((end - bank_off) as usize).min(awc::ADAT_MAX_BANK), 0);
         let _ = f.seek(SeekFrom::Start(bank_off));
-        let n = f.read(&mut bank_data).unwrap_or(0);
+        let n = read_up_to(&mut f, &mut bank_data);
         let stem = format!("bank_{i:03}_off_{bank_off:08x}_{sc}st");
         let res = awc::decode_awc_bytes_to_wavs_detailed(&bank_data[..n], out_dir, &stem);
         total_wavs += res.wavs.len();
+        i += 1;
     }
-    println!("Exported {total_wavs} WAV tracks from {} banks -> {}", banks.len(), out_dir.display());
+    println!("Exported {total_wavs} WAV tracks from {found} banks -> {}", out_dir.display());
 }
 
 fn decode_navmesh_cli(rpf_path: &Path, out_dir: &Path, limit: usize) {
