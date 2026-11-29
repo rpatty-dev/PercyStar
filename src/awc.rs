@@ -10,6 +10,17 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 const MAX_RESERVE_SAMPLES: usize = 48_000 * 2 * 60;
 const MAX_STREAM_SAMPLES: usize = 48_000 * 2 * 7200;
 
+// most streams one bank declares
+pub const ADAT_MAX_STREAMS: usize = 65536;
+// a chunk entry holds a 28 bit offset and a 28 bit size, so no bank reaches past this
+pub const ADAT_MAX_BANK: usize = 1 << 29;
+
+// whether the counts after an ADAT tag describe a bank: the stream table takes at least two bytes per stream
+pub fn adat_header_plausible(stream_count: u32, header_size: u32) -> bool {
+    let (sc, hdr_sz) = (stream_count as usize, header_size as usize);
+    (1..=ADAT_MAX_STREAMS).contains(&sc) && hdr_sz >= 16 + sc * 2 && hdr_sz <= ADAT_MAX_BANK
+}
+
 #[derive(Debug, Clone)]
 pub struct AwcDecodeResult {
     pub wavs: Vec<(u32, PathBuf)>,
@@ -107,7 +118,7 @@ fn parse_adat_header(data: &[u8]) -> ParsedAdatHeader {
     let sc = ru32(data, 8) as usize;
     let raw_hdr_sz = ru32(data, 12) as usize;
     let hdr_sz = raw_hdr_sz.min(data.len());
-    if sc == 0 || sc > 65536 || 16 + sc * 2 > data.len() {
+    if sc == 0 || sc > ADAT_MAX_STREAMS || 16 + sc * 2 > data.len() {
         let mut details = Vec::new();
         push_hex_dump(&mut details, "ADAT head", data, 0, 128);
         return ParsedAdatHeader::Err {
