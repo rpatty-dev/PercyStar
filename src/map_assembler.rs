@@ -437,7 +437,7 @@ pub fn assemble_gta6_world_map(
     eprintln!("[map-assembler] Preview image saved: {png_bytes} bytes");
 
     // Render multi-view gallery
-    let gallery_dir = out_png.parent().unwrap_or(Path::new("C:\\pulpit\\xx")).join("world_renders");
+    let gallery_dir = out_png.parent().unwrap_or(Path::new(".")).join("world_renders");
     let _ = fs::create_dir_all(&gallery_dir);
     let views = [
         ("01_satellite_orthographic_map.png", 0.0f32, 1.57f32, 1.05f32, 0.0f32, 0.0f32),

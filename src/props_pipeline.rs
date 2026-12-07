@@ -892,10 +892,7 @@ pub fn decode_and_assemble_props_sample(
 }
 
 // CLI entrypoint for `--verify-props`
-pub fn verify_props_cli() -> Result<(), String> {
-    let levels_rpf = PathBuf::from(r"S:\gta\Gta6fordevelopersacces\levels.rpf");
-    let carved_dir = PathBuf::from(r"C:\pulpit\xx\carved_data");
-    let out_glb = PathBuf::from(r"C:\pulpit\xx\decoders\samples\props_sample_verified.glb");
+pub fn verify_props_cli(levels_rpf: &Path, carved_dir: &Path, out_glb: &Path) -> Result<(), String> {
 
     if !levels_rpf.exists() {
         return Err(format!("Archive not found: {}", levels_rpf.display()));

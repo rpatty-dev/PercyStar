@@ -1,3 +1,6 @@
+> [!NOTE]
+> **Development slowed for the time being** — currently working on **[PercyScarlett](https://github.com/rpatty-dev/PercyScarlett)** to get VI working on PC.
+
 <p align="center">
   <img src="assets/logo.png" alt="PercyStar Logo" width="140" />
 </p>
@@ -62,6 +65,14 @@
 </details>
 
 ---
+
+## What's New (v1.6.0)
+
+- **World Viewer memory & smoothness** (PR #52 by @asm512): Idle models are evicted from VRAM, and meshes are prepared off the render thread, so large flights no longer stall or run out of memory.
+- **PSIN tree view** (PR #51 by @asm512): Collapsible tree view with in-place edits.
+- **GXT export & in-file search** (PR #54 by @asm512, closes #50): Export GXT UI/text tables as readable text and search inside file contents from the Explorer.
+- **GXT small-table fix** (PR #56 by @Snorps37, closes #55): Small text tables now decode through their string pool records (about 2,300 tables that failed before).
+- **ADAT audio fix** (PR #57 by @worstgirlinamerica, closes #48): Misaligned ADAT stream tables are recovered when the forward scan misses streams.
 
 ## What's New (v1.5.0) — Speed Release
 
@@ -156,7 +167,7 @@ What changed:
   - Z-up articulated 3D stick-man rig with Play/Pause + timeline scrubber driven by decoded `crClipDictionary` durations, track counts, and clip hashes.
 
 - **`SGD5` Shader-Group & `DXBC` / `NOBC` / `FSSM` RDNA2 Pipeline**
-  - Fast `0x1000`-aligned `SGD5` page scanner (`src/sgd5.rs`) + `NOBC` zlib fast-path (`0x64` / `0xA0`) + `OnceLock`-cached `dxcompiler.dll` lookup (`src/dxbc.rs`) feeding directly into the GFX10.3 RDNA2 → HLSL / SPIR-V lifter.
+  - Fast `0x1000`-aligned `SGD5` page scanner (`src/sgd5.rs`), indexed XDAT/XBCH native-program extraction, and `OnceLock`-cached `dxcompiler.dll` lookup (`src/dxbc.rs`) feeding the GFX10.3 RDNA2 disassembler and experimental HLSL / SPIR-V lifter.
 - **Full `PSIN` Binary PSO Schema, Enum & Instance Decoder (`src/psin.rs`)**
   - Decodes `PSIN` instance tables (`pppppppp`-delimited, 16-byte aligned payloads), `LSCH` 32-byte struct headers & 16-byte field descriptors, `LENM` enum tables, and resolves JOAAT field/struct/enum hashes across `3,900+` binary PSO configs (`script.rpf`, `story000_script.rpf`, `data.rpf`).
 - **`crClipDictionary` (`ANIM`) Decoder (`src/anim.rs`)**
@@ -191,8 +202,8 @@ What changed:
   - **No Python, no FFmpeg, no external DLLs required** — `ADAT` (`.awc`) Opus streams decode natively via pure-Rust `rusty-opus` (RFC 6716). All crates pinned in [`Cargo.lock`](Cargo.lock).
 - **Whole-Folder & Single-Archive Scanning (`.rpf` & `.ttpf`)**
   - Multi-threaded live scanning cached to `%LOCALAPPDATA%\PercyStar\scan_cache_v8.tsv`.
-- **Docked D3D11 Bink2 Video Player (Optional `binkplay.exe`)**
-  - Docks RAD `binkplay.exe` (`/NoBorder /DrawD3D11 /L`) directly into the inspector pane. Run [`scripts/setup_deps.ps1`](scripts/setup_deps.ps1) if needed.
+- **Docked D3D11 Bink2 Video Player (Optional `radvideo64.exe` / `binkplay.exe`)**
+  - Plays clips with RAD Video Tools' `radvideo64.exe binkplay <clip>` when available, falling back to `binkplay.exe`, and docks the player window directly into the inspector pane. Run [`scripts/setup_deps.ps1`](scripts/setup_deps.ps1) if needed.
 - **CLI Batch Exporters (Models, Textures & RDNA2 Shaders)**
   ```powershell
   PercyStar.exe --extract-vehicles "<path-to-levels.rpf>" "<output-dir>"
@@ -203,6 +214,16 @@ What changed:
   PercyStar.exe --disassemble-dxbc "<path-to-shader.dxbc>" ["<output.asm>"]
   ```
   The Shaders tab is source-driven: opening a raw `shaders.rpf` loads the PS09 runtime cache and every SGD5 group, while separate buttons load a PS09 cache, zlib directory, or SGD5 `.bin`. Selecting either source or any shader switches the browser and viewer to that dataset. Both sources support GFX10.3 disassembly plus experimental HLSL and SPIR-V lifting; SGD5 extraction gives each group its own output folder and `sgd5_index.csv`. GTA `Wrapped`/`NOBC` shaders are unwrapped to their zlib `FSSM` payload before RDNA2 decoding.
+
+  SGD5 uses one reflection-table parser for shared metadata, individual shaders, and both effect tables. Its sections are named `resources`, `members`, and provisional `auxiliary_records`; members describe CBV contents or Buffer element metadata. Resource records expose byte-sized slot, auxiliary count, member count, and flags fields. Member records expose separate value-type and auxiliary-count bytes. Observed-zero words are retained as reserved fields, and default-data offsets are interpreted only on members. Descriptor tables and inline property tables share the `Sgd5BindingTable` model; property references resolve through the table's 32-bit hash. Auxiliary/default bytes are retained alongside typed property values and known member extents. The second reflection hash remains independent, and the 144-byte engine shader metadata is retained with decoded fields. CSV manifests use `archive_size`, `decompressed_size`, `resources`, `members`, and `auxiliary_records` columns.
+
+  Run parser regressions with `cargo test sgd5`. To validate the analysis archive, set `PERCY_SGD5_SAMPLE` to its path and run `cargo test sample_archive_uses_common_tables_and_decompresses_each_stage -- --ignored`.
+
+  The SGD5 viewer has a **Metadata** view and text export with compiled DXBC input/output signatures, resource hashes and types, member packing/default bytes, shared reflection matches, effect ownership, and resolved binding-table references. ASM/HLSL exports include that metadata as comments. Parameter inspection distinguishes effect material slots from compiled shader registers and root indices, using reflection and `PRIV` to establish binding identities. See [the SGD5 format notes](docs/SGD5.md) for what is confirmed and what remains inferred.
+
+  FSSM extraction follows the XDAT/XBCH index and validates compressed/uncompressed sizes, then uses the active program descriptor's declared range. The explorer makes every native variant selectable, displays its actual hardware stage, and exports the selected program. Metadata includes compiler root/resource tables, user-data/SGPR locations joined to original `PRIV` bindings and reflection names, register counts, wave/LDS configuration, stage I/O, mesh limits, and pixel export alternatives. Disassembly retains compiler no-ops and instructions before prefetch, and continues past early `s_endpgm` instructions to the code-end padding. See [native compiler metadata](docs/FSSM.md) for layouts, verified archive counts, and regression commands.
+
+  Executable analysis now supports explicit SGD5 state, technique, and pass tables. The SGD5 browser follows effect → technique → pass → shader, with separate variant libraries and shared archive tables. Inspect material parameters, typed `proplst` properties, vertex inputs, render states, and selected binding layouts. Shader Parameters, ASM, and lifted HLSL show verified resource/register/root mappings and the selected pass context. The shader's serialized profile byte is named `shader_version`; compiled wave size comes from FSSM metadata. Effect binding lists use a 24-bit count and an 8-bit texture-handle count, and the shared-reflection selector is parsed explicitly. See [the serialized layout](docs/SGD5-layout.md) and [runtime pipeline](docs/SGD5-pipeline.md).
 
 ---
 
@@ -222,7 +243,7 @@ PercyStar/
 ├── promo/                  # HyperFrames source for the promo video
 ├── scripts/
 │   ├── build_macos.sh      # Universal macOS (.app / .zip) build helper
-│   ├── setup_deps.ps1      # Optional RAD Video Tools (binkplay.exe) setup
+│   ├── setup_deps.ps1      # Optional RAD Video Tools (radvideo64.exe / binkplay.exe) setup
 │   ├── awc_extract.py      # Standalone CLI ADAT (.awc) Opus -> .wav helper
 │   └── rpf9_carve.py       # Standalone CLI RPF9 carver
 ├── docs/
@@ -271,7 +292,7 @@ Compiled standalone binary: `target/release/PercyStar.exe`. `scripts/build_linux
 PercyStar is completely free and open-source. If it's helped your research or saved you time and you'd ever like to kindly support ongoing R&D, server/hardware costs, and late-night builds, **[sponsoring via GitHub Sponsors](https://github.com/sponsors/rpatty-dev)** is always deeply appreciated — no pressure at all, starring the repo or sharing test reports helps just as much!
 
 
-Optional external tools are only loaded from trusted locations: `binkplay.exe` next to `PercyStar.exe`, on `PATH`, in the RAD install folders or from `BINKPLAY_PATH`; `dxcompiler.dll` next to `PercyStar.exe`, in `System32` or from `DXCOMPILER_DLL`; `bink2w64.dll` next to `PercyStar.exe` or from `BINK2_DLL`. They are never picked up from the working directory or from the folder of an opened file.
+Optional external tools are only loaded from trusted locations: `radvideo64.exe` (preferred, run as `radvideo64.exe binkplay <clip>`) next to `PercyStar.exe`, on `PATH`, in the RAD install folders or from `RADVIDEO64_PATH`; `binkplay.exe` next to `PercyStar.exe`, on `PATH`, in the RAD install folders or from `BINKPLAY_PATH`; `dxcompiler.dll` next to `PercyStar.exe`, in `System32` or from `DXCOMPILER_DLL`; `bink2w64.dll` next to `PercyStar.exe` or from `BINK2_DLL`. They are never picked up from the working directory or from the folder of an opened file.
 
 ---
 
@@ -281,10 +302,11 @@ Optional external tools are only loaded from trusted locations: `binkplay.exe` n
 - **Code & Research Contributors:**
   - [@Pokeralho](https://github.com/Pokeralho) (`Luis F.`, PR #42) — Smooth-shaded trilinear visibility-buffer 3D model renderer (`raster.rs`, `shading.rs`, `texture.rs`), OBJ+MTL+PNG & binary glTF 2.0 (`.glb`) export (`export.rs`), straight-alpha & BC2/BC3/BC4/BC5 decoder fixes, CLI/drag-and-drop path opening, Linux build fix, parser/updater security hardening, and headless viewport/siren tests.
   - [@clayeon](https://github.com/clayeon) (PR #34) — Emergency lights with siren sequencer timing, modular fragment/roofbar composition, and `packs.rpf` `0x7a` authored vehicle configurations.
-  - [@worstgirlinamerica](https://github.com/worstgirlinamerica) (PRs #30, #31, #32, #33) — `scripts/build_linux.sh`, AWC superblock directory & stereo channel fix in `awc_extract.py`, `cfg(windows)` gating, and explicit `f32` literal fix.
+  - [@Snorps37](https://github.com/Snorps37) (PR #56, Issue #55) — GXT small-table decoding through string pool records.
+  - [@worstgirlinamerica](https://github.com/worstgirlinamerica) (PRs #30, #31, #32, #33, #57) — ADAT misaligned stream-table recovery, `scripts/build_linux.sh`, AWC superblock directory & stereo channel fix in `awc_extract.py`, `cfg(windows)` gating, and explicit `f32` literal fix.
   - [@Xyzstk](https://github.com/Xyzstk) (PRs #8, #29) — `SGD5` shader-group parser, `DXBC`/`FSSM` extraction, and reflection resource naming.
   - [@techfoundrynz](https://github.com/techfoundrynz) (PRs #12, #13, #21–#28) — `>4 GiB` TTPF addressing, format 99 `float3` meshlets, world-scale MHIU terrain in GPU World, north-up 2D map & heightmap alignment, Model Viewer sidebar stability, window/taskbar icons, startup feedback, and `Cargo.lock` sync.
-  - [@asm512](https://github.com/asm512) (PRs #19, #43) — In-file & sibling vehicle LOD switching (`Hi`/`Mid`/`Low`, `LOD0`–`LOD3`), per-texture material layers + Texture Browser, stale-decode & streamer-hole fixes, 1024m cell batching, mip-capped TTPF reads, and background export with cancel.
+  - [@asm512](https://github.com/asm512) (PRs #19, #43, #45, #47, #51, #52, #54) — World Viewer model eviction & off-thread mesh prep, PSIN tree view, GXT text export & in-file search, PSIN typed XML, vehicle data panel, in-file & sibling vehicle LOD switching (`Hi`/`Mid`/`Low`, `LOD0`–`LOD3`), per-texture material layers + Texture Browser, stale-decode & streamer-hole fixes, 1024m cell batching, mip-capped TTPF reads, and background export with cancel.
   - `@igvcc` (Discord) — `Bink2` container parser (`bink2_container.rs`), `BCPack` Row-3 base-seed fallback (`tex.rs`, optimized to 16×16 swatch), and `--decode-audio` / `--decode-navmesh` batch CLI extractors.
   - [@nullbrik](https://github.com/nullbrik) ([RageForge](https://github.com/nullbrik/RageForge)) — Clean-room UX inspiration for `RF World View` (Time-of-Day presets, Water toggle, 700m–16km draw radius presets, and `C`-down flight controls).
   - [@GamingChelsea](https://github.com/GamingChelsea) (PRs #10, #18) — `audio.rpf` DAT metadata catalog & AWC auto-naming, AWC decode diagnostics, superblock stream splitting, and waveform audio player foundation.
@@ -292,7 +314,7 @@ Optional external tools are only loaded from trusted locations: `binkplay.exe` n
   - [@paryzius](https://github.com/paryzius) ([ttpf-viewer](https://github.com/paryzius/ttpf-viewer)) — `.ttpf` reduced-mip fallback for unreadable mip 0 chunks.
   - [@holdmysocks](https://github.com/holdmysocks) ([SixNG](https://github.com/holdmysocks/SixNG)) — `0DRPz` (`0x7a`) map placement schema for world entity streaming.
 - **Bug Reports & Feature Suggestions (Issues):**
-  - [@YellowMaker](https://github.com/YellowMaker) (#20 — 2D world map orientation), [@adamjuankili](https://github.com/adamjuankili) (#17 — GPU World `m_vb` VRAM crash), [@crexlight](https://github.com/crexlight) (#16 — police dispatch `.awc` sample rate), [@Bluredguy](https://github.com/Bluredguy) (#15 — `binkplay.exe` path lookup), [@rbence05](https://github.com/rbence05) (#14 — PSIN placed scene assembly), [@kotelkonrad](https://github.com/kotelkonrad) (#11 — keyboard/arrow navigation across Explorer, models, audio & video), [@CedarCoder1](https://github.com/CedarCoder1) (#5 — copy file names & paths), [@Mrsuss60](https://github.com/Mrsuss60) (#4 — sort by name & size), [@adastmin1](https://github.com/adastmin1) (#2, #3 — multi-language & audio/text feedback).
+  - [@YellowMaker](https://github.com/YellowMaker) (#20 — 2D world map orientation, #50 — GXT text export), [@crexlight](https://github.com/crexlight) (#48 — ADAT u16 stream tables), [@adamjuankili](https://github.com/adamjuankili) (#17 — GPU World `m_vb` VRAM crash), [@crexlight](https://github.com/crexlight) (#16 — police dispatch `.awc` sample rate), [@Bluredguy](https://github.com/Bluredguy) (#15 — `binkplay.exe` path lookup), [@rbence05](https://github.com/rbence05) (#14 — PSIN placed scene assembly), [@kotelkonrad](https://github.com/kotelkonrad) (#11 — keyboard/arrow navigation across Explorer, models, audio & video), [@CedarCoder1](https://github.com/CedarCoder1) (#5 — copy file names & paths), [@Mrsuss60](https://github.com/Mrsuss60) (#4 — sort by name & size), [@adastmin1](https://github.com/adastmin1) (#2, #3 — multi-language & audio/text feedback).
 
 ---
 

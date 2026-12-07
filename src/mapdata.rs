@@ -523,40 +523,4 @@ mod tests {
         assert!((rot[2] - 0.6).abs() < 1e-6, "z was conjugated again: {rot:?}");
         assert!((rot[3] - 0.8).abs() < 1e-6, "w changed: {rot:?}");
     }
-
-    #[test]
-    fn diagnose_navmesh_across_world() {
-        use std::path::PathBuf;
-        let nav_path = PathBuf::from(r"S:\gta\Gta6fordevelopersacces\navmeshes.rpf");
-        if !nav_path.exists() { return; }
-        let mut f = File::open(&nav_path).unwrap();
-
-        let samples = [
-            ("nav_160_279_(-12288,2944).ynv", 788467728u64, -12288.0f32, 2944.0f32),
-            ("nav_162_319_(-12032,8064).ynv", 798298128u64, -12032.0f32, 8064.0f32),
-            ("nav_171_199_(-10880,-7296).ynv", 835162128u64, -10880.0f32, -7296.0f32),
-            ("nav_255_241_(-128,-1920).ynv", 4293709840u64, -128.0f32, -1920.0f32),
-        ];
-
-        for (name, off, exp_x, exp_y) in samples {
-            let (v, _) = crate::tex::read_rage9_vp(&mut f, off).unwrap();
-            let ext = [rf32(&v, 0x60), rf32(&v, 0x64), rf32(&v, 0x68)];
-            let qt = vptr(ru64(&v, 0xA0)).unwrap();
-            let min_v = [rf32(&v, qt), rf32(&v, qt + 4), rf32(&v, qt + 8)];
-            println!("{name}: ext=[{:.1}, {:.1}, {:.1}], min_v=[{:.1}, {:.1}, {:.1}]", ext[0], ext[1], ext[2], min_v[0], min_v[1], min_v[2]);
-            assert_eq!(ext[0], 128.0);
-            assert_eq!(ext[1], 128.0);
-            assert!((min_v[0] - exp_x).abs() < 0.1, "X mismatch on {name}: {} vs {}", min_v[0], exp_x);
-            assert!((min_v[1] - exp_y).abs() < 0.1, "Y mismatch on {name}: {} vs {}", min_v[1], exp_y);
-        }
-    }
-
-    #[test]
-    fn migrates_or_builds_v4_index() {
-        let levels_path = std::path::PathBuf::from(r"S:\gta\Gta6fordevelopersacces\levels.rpf");
-        if !levels_path.exists() { return; }
-        let ix = build_or_load_world_index(&levels_path);
-        assert!(ix.entities.len() > 10_000);
-        println!("Migrated/loaded {} entities into v4 index (maps: {})", ix.entities.len(), ix.map_count);
-    }
 }
