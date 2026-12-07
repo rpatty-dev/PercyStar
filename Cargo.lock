@@ -2644,7 +2644,7 @@ dependencies = [
 
 [[package]]
 name = "rpf9_explorer"
-version = "1.7.1"
+version = "1.8.0"
 dependencies = [
  "bcpack-rs",
  "bytemuck",
